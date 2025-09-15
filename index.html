@@ -1,144 +1,74 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>JazGames — 3D Car Drive</title>
-  <style>
-    html,body{height:100%;margin:0;background:#0b0f1a;color:#eee;font-family:sans-serif;overflow:hidden}
-    #ui{position:absolute;top:10px;left:10px;z-index:10;background:rgba(0,0,0,0.6);padding:10px;border-radius:8px;font-size:14px}
-    select,button{margin:4px;padding:4px;border-radius:4px;border:none}
-    #speed{font-weight:bold;color:#0f0}
-  </style>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.159.0/examples/js/controls/OrbitControls.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JazGames - 3D Car Game</title>
+<style>
+body{margin:0;overflow:hidden;background:#222;color:#fff;font-family:Arial}
+#hud{position:absolute;top:10px;left:10px;background:rgba(0,0,0,0.7);padding:15px;border-radius:10px;font-size:16px;box-shadow:0 0 15px rgba(0,0,0,0.5);}
+#speedometer{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.5);border-radius:50%}
+#startScreen{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(0,0,0,0.8);z-index:10}
+#startScreen select,#startScreen button{margin:5px;padding:10px;font-size:16px;border-radius:5px;border:none}
+#resetBtn{position:absolute;top:10px;right:10px;padding:10px;font-size:16px;border-radius:5px;z-index:5;background:#444;color:#fff;border:none;cursor:pointer}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.min.js"></script>
 </head>
 <body>
-<div id="ui">
-  <div>
-    Car: <select id="carSelect"></select>
-    <button id="resetBtn">Reset</button>
-  </div>
-  <div>
-    Transmission: <span id="transType">Automatic</span>
-  </div>
-  <div>Speed: <span id="speed">0</span> km/h</div>
-  <div class="hint">Controls: W/S accelerate/brake, A/D steer, Q/E gear shift (manual), M toggle transmission, R reset</div>
-  <div>Site: <b style="color:#0f0">JazGames</b></div>
+<div id="hud"><div id="speed">Speed: 0 km/h</div><div id="gear">Gear: N</div><div id="rpm">RPM: 0</div></div>
+<canvas id="speedometer" width="150" height="150"></canvas>
+<button id="resetBtn">Reset Car</button>
+<div id="startScreen">
+<h1>🚗 JazGames 3D Car Game 🚗</h1>
+<label>Car:</label><select id="carSelect"><option value="red">Red</option><option value="blue">Blue</option></select>
+<label>Mode:</label><select id="modeSelect"><option value="auto">Auto</option><option value="manual">Manual</option></select>
+<button id="startBtn">Start Game</button>
 </div>
 <script>
-// 3D basic driving demo with Three.js
-let scene = new THREE.Scene();
-let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 2000);
-let renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(window.innerWidth, window.innerHeight);
-document.body.appendChild(renderer.domElement);
-
-// Lights
-scene.add(new THREE.AmbientLight(0xffffff,0.5));
-let dirLight=new THREE.DirectionalLight(0xffffff,0.8);dirLight.position.set(50,100,50);scene.add(dirLight);
-
-// Ground
-let groundGeo=new THREE.PlaneGeometry(5000,5000,32,32);
-let groundMat=new THREE.MeshPhongMaterial({color:0x222831});
-let ground=new THREE.Mesh(groundGeo,groundMat);
-ground.rotation.x=-Math.PI/2;
-scene.add(ground);
-
-// Car presets
-const CAR_PRESETS=[
-  {id:'sedan',name:'Sedan',color:0x3b82f6},
-  {id:'sports',name:'Sport',color:0xef4444},
-  {id:'truck',name:'Truck',color:0xf59e0b},
-  {id:'eco',name:'Eco',color:0x10b981},
-];
-
-let carSelect=document.getElementById('carSelect');
-CAR_PRESETS.forEach(p=>{let opt=document.createElement('option');opt.value=p.id;opt.textContent=p.name;carSelect.appendChild(opt)});
-
-// Car
-let car,carBody;
-function createCar(preset){
-  if(car){scene.remove(car);} 
-  let group=new THREE.Group();
-  let bodyGeo=new THREE.BoxGeometry(4,1.2,2);
-  let bodyMat=new THREE.MeshPhongMaterial({color:preset.color});
-  carBody=new THREE.Mesh(bodyGeo,bodyMat);
-  carBody.position.y=1;
-  group.add(carBody);
-  // wheels
-  let wheelGeo=new THREE.CylinderGeometry(0.5,0.5,0.3,16);
-  let wheelMat=new THREE.MeshStandardMaterial({color:0x111111});
-  for(let dx of [-1.5,1.5]){
-    for(let dz of [-0.9,0.9]){
-      let w=new THREE.Mesh(wheelGeo,wheelMat);
-      w.rotation.z=Math.PI/2;
-      w.position.set(dx,0.5,dz);
-      group.add(w);
-    }
-  }
-  scene.add(group);
-  group.position.set(0,0,0);
-  return group;
+let scene,camera,renderer,car,keys={},mode='auto',gear=1,speed=0,rpm=0,carVel=new THREE.Vector3(),gravity=-0.08,maxSpeed=1000;
+const obstacles=[],towers=[];
+document.addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+document.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+const speedometer=document.getElementById('speedometer'),ctx=speedometer.getContext('2d');
+function drawSpeedometer(s){ctx.clearRect(0,0,150,150);ctx.beginPath();ctx.arc(75,75,70,0,2*Math.PI);ctx.strokeStyle='#555';ctx.lineWidth=10;ctx.stroke();const a=-Math.PI/2+s/300*Math.PI*2;ctx.beginPath();ctx.moveTo(75,75);ctx.lineTo(75+65*Math.cos(a),75+65*Math.sin(a));ctx.strokeStyle='red';ctx.lineWidth=4;ctx.stroke();ctx.font='14px Arial';ctx.fillStyle='#fff';ctx.fillText('Gear: '+gear,50,145);}
+function init(){scene=new THREE.Scene();scene.background=new THREE.Color(0x87ceeb);camera=new THREE.PerspectiveCamera(75,window.innerWidth/window.innerHeight,0.1,5000);camera.position.set(0,6,-18);renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(window.innerWidth,window.innerHeight);document.body.appendChild(renderer.domElement);
+const light=new THREE.DirectionalLight(0xffffff,1);light.position.set(10,50,10);scene.add(light);scene.add(new THREE.AmbientLight(0x404040));
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(8000,8000,100,100),new THREE.MeshPhongMaterial({color:0x228B22,side:THREE.DoubleSide}));ground.rotation.x=-Math.PI/2;ground.position.y=-0.01;scene.add(ground);
+for(let i=-4000;i<=4000;i+=100){let rx=new THREE.Mesh(new THREE.PlaneGeometry(8000,30),new THREE.MeshPhongMaterial({color:0x333333}));rx.rotation.x=-Math.PI/2;rx.position.z=i+0.1;scene.add(rx);let rz=new THREE.Mesh(new THREE.PlaneGeometry(30,8000),new THREE.MeshPhongMaterial({color:0x333333}));rz.rotation.x=-Math.PI/2;rz.position.x=i+0.1;scene.add(rz);}
+car=new THREE.Group();
+let body=new THREE.Mesh(new THREE.BoxGeometry(2,0.5,4),new THREE.MeshPhongMaterial({color:0xff0000}));body.position.y=0.5;car.add(body);
+let cabin=new THREE.Mesh(new THREE.BoxGeometry(1.8,1,2.5),new THREE.MeshPhongMaterial({color:0xccc,transparent:true,opacity:0.5}));cabin.position.set(0,1.2,0);car.add(cabin);
+for(let i=-1;i<=1;i+=2){for(let j=-1;j<=1;j+=2){let wheel=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.4,0.3,16),new THREE.MeshPhongMaterial({color:0x000000}));wheel.rotation.z=Math.PI/2;wheel.position.set(i,0.2,j*1.5);car.add(wheel);}}
+car.position.y=0.3;scene.add(car);
+for(let i=0;i<20;i++){let t=new THREE.Mesh(new THREE.BoxGeometry(3,10,3),new THREE.MeshPhongMaterial({color:0x8888ff}));t.position.set((Math.random()-0.5)*200,5,(Math.random()-0.5)*200);scene.add(t);towers.push(t);obstacles.push(t);}
+animate();}
+function checkCollision(o1,o2){const dx=o1.position.x-o2.position.x,dz=o1.position.z-o2.position.z;return Math.sqrt(dx*dx+dz*dz)<2.5}
+function update(){try{
+if(keys['w']||keys['arrowup'])speed+=0.2;else speed*=0.95;
+if(keys['s']||keys['arrowdown'])speed-=0.1;
+if(keys['a']||keys['arrowleft'])car.rotation.y+=0.045;
+if(keys['d']||keys['arrowright'])car.rotation.y-=0.045;
+if(mode==='manual'){if(keys['z'])gear=Math.max(1,gear-1);if(keys['x'])gear=Math.min(6,gear+1);} else {
+  // Auto shift: increase gear based on speed thresholds
+  if(speed>0.8*maxSpeed/6*gear && gear<6) gear++;
+  if(speed<0.5*maxSpeed/6*(gear-1) && gear>1) gear--;
 }
-
-let playerCar=createCar(CAR_PRESETS[0]);
-
-// Camera
-camera.position.set(0,5,10);
-camera.lookAt(playerCar.position);
-
-// Controls state
-let keys={};
-let speed=0;
-let angle=0;
-let autoTransmission=true;
-let gear=1;
-
-// UI
-let transType=document.getElementById('transType');
-let speedEl=document.getElementById('speed');
-carSelect.addEventListener('change',()=>{playerCar=createCar(CAR_PRESETS.find(c=>c.id===carSelect.value));});
-
-document.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;});
-document.addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
-
-function resetCar(){
-  playerCar.position.set(0,0,0);
-  speed=0;angle=0;gear=1;
-}
-document.getElementById('resetBtn').onclick=resetCar;
-
-function animate(){
-  requestAnimationFrame(animate);
-  // physics-lite
-  if(keys['w']) speed+=0.05;
-  if(keys['s']) speed-=0.05;
-  if(keys['a']) angle+=0.02;
-  if(keys['d']) angle-=0.02;
-  if(keys['q']&&!keys._qlock){gear=Math.max(1,gear-1);keys._qlock=true;} else if(!keys['q']) keys._qlock=false;
-  if(keys['e']&&!keys._elock){gear=Math.min(6,gear+1);keys._elock=true;} else if(!keys['e']) keys._elock=false;
-  if(keys['m']&&!keys._mlock){autoTransmission=!autoTransmission;transType.textContent=autoTransmission?"Automatic":"Manual";keys._mlock=true;} else if(!keys['m']) keys._mlock=false;
-  if(keys['r']) resetCar();
-
-  // friction
-  speed*=0.99;
-  if(speed>5) speed=5; if(speed<-2) speed=-2;
-  // movement
-  playerCar.rotation.y=angle;
-  playerCar.position.x+=Math.sin(angle)*speed;
-  playerCar.position.z+=Math.cos(angle)*speed;
-
-  // camera follow
-  camera.position.lerp(new THREE.Vector3(playerCar.position.x+Math.sin(angle)*-10,playerCar.position.y+5,playerCar.position.z+Math.cos(angle)*-10),0.05);
-  camera.lookAt(playerCar.position);
-
-  // update UI
-  speedEl.textContent=(speed*30).toFixed(0);
-
-  renderer.render(scene,camera);
-}
-animate();
+speed=Math.max(Math.min(speed,maxSpeed),-maxSpeed);
+car.position.x+=Math.sin(car.rotation.y)*speed*0.12;car.position.z+=Math.cos(car.rotation.y)*speed*0.12;
+let hit=false;
+obstacles.forEach(o=>{if(checkCollision(car,o)){carVel.set(Math.sin(car.rotation.y)*speed,0.8,Math.cos(car.rotation.y)*speed);speed=0;hit=true;}});
+if(!hit && car.position.y<=0.3) speed*=0.9;
+carVel.y+=gravity;car.position.add(carVel);if(car.position.y<0.3){car.position.y=0.3;carVel.y=0;}
+rpm=Math.min(8000,Math.floor(speed*400*gear));
+document.getElementById('speed').innerText='Speed: '+Math.abs(speed*100).toFixed(0)+' km/h';
+document.getElementById('gear').innerText='Gear: '+gear;
+document.getElementById('rpm').innerText='RPM: '+rpm;
+drawSpeedometer(Math.abs(speed*100));
+camera.position.lerp(new THREE.Vector3(car.position.x,car.position.y+6,car.position.z-12),0.05);camera.lookAt(car.position);
+}catch(e){console.error(e);}}
+function animate(){requestAnimationFrame(animate);update();renderer.render(scene,camera);}
+document.getElementById('startBtn').addEventListener('click',()=>{mode=document.getElementById('modeSelect').value;document.getElementById('startScreen').style.display='none';init();});
+document.getElementById('resetBtn').addEventListener('click',()=>{car.position.set(0,0.3,0);carVel.set(0,0,0);speed=0;gear=1;});
 </script>
 </body>
 </html>
